@@ -1,4 +1,3 @@
-import requests
 from sairecon.core.base import BaseModule
 
 
@@ -12,7 +11,7 @@ class BreachModule(BaseModule):
         self.log(f"Querying XposedOrNot for {domain}...")
         url = f"https://api.xposedornot.com/v1/breach-analytics?domain={domain}"
         try:
-            resp = requests.get(url, timeout=15)
+            resp = self.http_get(url, timeout=15)
             if resp.status_code == 200:
                 data    = resp.json()
                 breaches = data.get("ExposedBreaches", {}).get("breaches_details", [])

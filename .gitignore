@@ -28,6 +28,7 @@ screenshots/
 *.md
 !README.md
 !CHANGELOG.md
+!GUIA-USO.md
 !.env.example
 
 # OS / editor

@@ -1,5 +1,4 @@
 import re
-import requests
 from sairecon.core.base import BaseModule
 from sairecon.utils import dedupe_keep_order
 
@@ -32,7 +31,7 @@ class JSSecretsModule(BaseModule):
         endpoints_found, secrets_found = set(), []
         for js_url in js_urls:
             try:
-                resp = requests.get(js_url, timeout=8, verify=False)
+                resp = self.http_get(js_url, timeout=8, verify=False)
                 body = resp.text
                 for path in ENDPOINT_PATTERN.findall(body):
                     endpoints_found.add(path)

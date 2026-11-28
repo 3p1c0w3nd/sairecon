@@ -9,8 +9,6 @@ import base64
 import json
 import re
 
-import requests
-
 from sairecon.core.base import BaseModule
 from sairecon.utils import tool_exists
 
@@ -38,8 +36,10 @@ class TechStackModule(BaseModule):
     name = "techstack"
     description = "Technology fingerprinting (whatweb + HTTP signature fallback) + favicon hash"
     required_tools = []
+    MAX_HOSTS = 100
 
     def execute(self):
+        self.cap_hosts(self.MAX_HOSTS)
         if tool_exists("whatweb"):
             results_by_host = self.map_hosts(self._check_whatweb)
         else:
@@ -83,7 +83,7 @@ class TechStackModule(BaseModule):
         url = f"https://{host}"
         found = []
         try:
-            resp = requests.get(url, timeout=8, verify=False, allow_redirects=True)
+            resp = self.http_get(url, timeout=8, verify=False, allow_redirects=True)
             hdrs = {k.lower(): v.lower() for k, v in resp.headers.items()}
             body = resp.text.lower()
             if hdrs.get("server"):
@@ -98,13 +98,12 @@ class TechStackModule(BaseModule):
             pass
         return found
 
-    @staticmethod
-    def _favicon_hash(host: str):
+    def _favicon_hash(self, host: str):
         if mmh3 is None:
             return None
         for scheme in ("https", "http"):
             try:
-                resp = requests.get(f"{scheme}://{host}/favicon.ico", timeout=6, verify=False)
+                resp = self.http_get(f"{scheme}://{host}/favicon.ico", timeout=6, verify=False)
                 if resp.status_code == 200 and resp.content:
                     return mmh3.hash(base64.encodebytes(resp.content))
             except Exception:

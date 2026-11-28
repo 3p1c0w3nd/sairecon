@@ -9,7 +9,6 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
-import requests
 import urllib3
 
 from sairecon.core.base import BaseModule
@@ -185,7 +184,7 @@ class NVDCorrelateModule(BaseModule):
             for scheme in ("https", "http"):
                 url = f"{scheme}://{host}"
                 try:
-                    resp = requests.get(url, timeout=4, verify=False, allow_redirects=True)
+                    resp = self.http_get(url, timeout=4, verify=False, allow_redirects=True)
                     srv = resp.headers.get("Server")
                     if srv:
                         add_comp(srv, host)
@@ -250,7 +249,7 @@ class NVDCorrelateModule(BaseModule):
             query = quote(component_name[:30])
             url = f"https://services.nvd.nist.gov/rest/json/cves/2.0?keywordSearch={query}&resultsPerPage=1"
             headers = {"User-Agent": "SaiRecon/1.0.0"}
-            resp = requests.get(url, headers=headers, timeout=4)
+            resp = self.http_get(url, headers=headers, timeout=4)
             if resp.status_code == 200:
                 data = resp.json()
                 cve_items = data.get("vulnerabilities", [])

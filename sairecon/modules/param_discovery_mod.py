@@ -30,7 +30,12 @@ class ParamDiscoveryModule(BaseModule):
             out_path = f.name
         self.log(f"Arjun against {len(endpoints)} endpoint(s)...")
         try:
-            self.run(["arjun", "-i", url_file, "-oJ", out_path, "-t", "10", "-T", "5"], timeout_sec=300)
+            self.run(
+                ["arjun", "-i", url_file, "-oJ", out_path,
+                 "-t", str(max(1, self.tool_threads)), "-T", "5",
+                 "--rate-limit", str(max(1, int(self.rate)))],
+                timeout_sec=300,
+            )
             try:
                 with open(out_path) as f:
                     raw = json.load(f)

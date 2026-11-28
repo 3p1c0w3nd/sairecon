@@ -1,5 +1,4 @@
 import dns.resolver
-import requests
 
 from sairecon.core.base import BaseModule
 
@@ -70,11 +69,10 @@ class SubdomainTakeoverModule(BaseModule):
         )
         return self.findings
 
-    @staticmethod
-    def _fingerprint_matches(host: str, fingerprint: str) -> bool:
+    def _fingerprint_matches(self, host: str, fingerprint: str) -> bool:
         for scheme in ("https", "http"):
             try:
-                resp = requests.get(f"{scheme}://{host}", timeout=5, verify=False, allow_redirects=True)
+                resp = self.http_get(f"{scheme}://{host}", timeout=5, verify=False, allow_redirects=True)
                 if fingerprint.lower() in resp.text.lower():
                     return True
             except Exception:

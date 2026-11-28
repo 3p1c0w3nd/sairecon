@@ -22,6 +22,8 @@
 
 SaiRecon aggregates the best open-source recon tools (subfinder, httpx, naabu, katana…) into a single, authorised pipeline. One command → 23 modules → clean JSON + HTML + Markdown reports.
 
+> **Guía de uso detallada en español:** [GUIA-USO.md](GUIA-USO.md)
+
 ---
 
 ## Table of Contents
@@ -35,6 +37,7 @@ SaiRecon aggregates the best open-source recon tools (subfinder, httpx, naabu, k
 7. [Troubleshooting](#troubleshooting)
 8. [Contributing](#contributing)
 9. [Legal & ethical use](#legal--ethical-use)
+10. [Guía de uso en español](GUIA-USO.md)
 
 ---
 
@@ -111,6 +114,8 @@ sairecon scan example.com   # works with Python-native fallbacks
 ```bash
 # After any install method above:
 sairecon doctor                # check tools + environment
+sairecon install --check       # show missing Python/Go dependencies
+sairecon install -y            # install Python deps + Go tools automatically
 
 sairecon scan example.com      # single domain (most common)
 sairecon scan "*.example.com"  # wildcard — full scope
@@ -129,7 +134,38 @@ sairecon scan example.com --yes --format json
 
 # Custom output directory
 sairecon scan example.com -o /tmp/my-recon
+
+# Network-safe defaults (global 5 req/s, 2 tool threads, 200 hosts)
+sairecon scan example.com --rate 5 --tool-threads 2 --max-hosts 200
+
+# Preview the plan without sending a single packet
+sairecon scan example.com --dry-run
+
+# Out-of-scope domains (defaults to ./outofscope.txt)
+sairecon scan example.com --out-of-scope outofscope.txt
 ```
+
+### Batch scanning from `dominios.txt`
+
+Create `dominios.txt` next to the project, one domain per line (lines starting
+with `#` are ignored), then run:
+
+```bat
+scan-dominios.bat
+```
+
+The launcher scans the list sequentially and forwards any extra options to
+every scan:
+
+```bat
+scan-dominios.bat --rate 3 --tool-threads 1 --max-hosts 100
+scan-dominios.bat --skip-modules screenshot,content_discovery,param_discovery
+scan-dominios.bat --modules dns_recon,live_recon,port_scan
+```
+
+Each domain gets its own `sairecon_output/<domain>_<timestamp>/` folder.
+Domains listed in `outofscope.txt` are rejected before any traffic is sent,
+and the batch continues with the next domain.
 
 ---
 
@@ -147,11 +183,37 @@ OPTIONS
   --format        json | html | markdown | md | all  (default: all)
   -o, --output    Base output directory  (default: ./sairecon_output)
   -y, --yes       Skip authorisation prompt  (CI mode)
-  --concurrency   Thread pool size  (default: 8)
+  --concurrency   Host-level Python thread pool  (default: 4)
+  --rate          Global HTTP requests/second  (default: 5; 0 = unlimited)
+  --tool-threads  External tool concurrency  (default: 2)
+  --max-hosts     Cap host-level modules  (default: 200; 0 = no cap)
+  --port-scan-limit  Cap naabu targets  (default: 200)
+  --out-of-scope  Out-of-scope domains file  (default: ./outofscope.txt)
+  --no-out-of-scope  Disable scope filtering  (dangerous)
+  --dry-run       Print the plan and exit without network traffic
+  --install-missing  Install missing Python/Go tools before scanning
   -h, --help      Show help
 
+sairecon install [--check] [-y] [--python|--go]
+                  Install Python deps + Go recon tools
 sairecon doctor   Check all external tools and environment status
 ```
+
+### Out-of-scope file
+
+`sairecon` automatically reads `outofscope.txt` from the current directory (or
+the project root). One domain per line; a domain also covers all of its
+subdomains. Lines starting with `#` and inline ` # comments` are ignored.
+Full URLs are accepted too:
+
+```text
+example.com
+*.internal.example.com
+https://staging.example.com/path
+```
+
+Filtering happens before DNS resolution, HTTP probing, URL crawling, port
+scanning and content discovery, so excluded hosts are never contacted.
 
 ### All 23 module keys (for --modules / --skip-modules)
 
@@ -179,7 +241,7 @@ breach_check        nvd_correlate
 | 5 | `passive_exposure` | Internet-wide asset discovery | uncover (Shodan/Censys) | public engines |
 | 6 | `live_recon` | HTTP/S probe — status, title, tech, redirects | httpx | requests ✓ |
 | 7 | `subdomain_takeover` | Unclaimed CNAME detection | Python logic | — |
-| 8 | `port_scan` | Top-1000 ports + service banners | naabu + nmap | nmap only |
+| 8 | `port_scan` | Rate-limited port discovery | naabu | skipped |
 | 9 | `ssl_cert` | TLS cert details, expiry, SANs | tlsx | ssl stdlib ✓ |
 | 10 | `techstack` | Web framework / CMS fingerprinting | whatweb | header parse ✓ |
 | 11 | `waf_detect` | WAF / CDN identification | wafw00f | header heuristics ✓ |

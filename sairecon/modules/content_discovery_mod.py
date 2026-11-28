@@ -8,9 +8,12 @@ class ContentDiscoveryModule(BaseModule):
     description = "Directory/file discovery (ffuf bundled wordlist)"
     required_tools = ["ffuf"]
 
+    MAX_HOSTS = 10
+
     def execute(self):
         if not self.guard_required_tools():
             return self.findings
+        self.cap_hosts(self.MAX_HOSTS)
         if not os.path.exists(COMMON_WORDLIST):
             self.add_finding(title="Content Discovery Skipped — Bundled Wordlist Missing",
                              command="n/a",
@@ -28,8 +31,11 @@ class ContentDiscoveryModule(BaseModule):
                 self.run([
                     "ffuf", "-u", f"{base}/FUZZ", "-w", COMMON_WORDLIST,
                     "-mc", "200,201,204,301,302,307,401,403",
-                    "-of", "json", "-o", out_path, "-s", "-t", "30", "-timeout", "6",
-                ], timeout_sec=180)
+                    "-of", "json", "-o", out_path, "-s",
+                    "-t", str(max(1, self.tool_threads)),
+                    "-rate", str(max(1, int(self.rate))),
+                    "-timeout", "6",
+                ], timeout_sec=300)
                 try:
                     with open(out_path) as f:
                         data = json.load(f)

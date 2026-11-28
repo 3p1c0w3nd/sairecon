@@ -9,7 +9,6 @@ import os
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-import requests
 import urllib3
 
 from sairecon.core.base import BaseModule
@@ -40,8 +39,10 @@ class WebSocketReconModule(BaseModule):
     name = "websocket_recon"
     description = "WebSocket discovery, RFC 6455 handshake verification & CSWSH posture check"
     required_tools = []
+    MAX_HOSTS = 30
 
     def execute(self) -> List[Dict[str, Any]]:
+        self.cap_hosts(self.MAX_HOSTS)
         self.log(f"Probing WebSocket endpoints across {len(self.hosts)} host(s)...")
 
         # Prioritize discovered URLs from url_discovery if available
@@ -132,7 +133,7 @@ class WebSocketReconModule(BaseModule):
         }
 
         try:
-            resp = requests.get(
+            resp = self.http_get(
                 url,
                 headers=headers,
                 timeout=5,
@@ -169,7 +170,7 @@ class WebSocketReconModule(BaseModule):
             try:
                 origin_headers = dict(headers)
                 origin_headers["Origin"] = "https://evil-untrusted-origin.attacker.com"
-                origin_resp = requests.get(
+                origin_resp = self.http_get(
                     url,
                     headers=origin_headers,
                     timeout=5,

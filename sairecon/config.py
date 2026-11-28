@@ -74,8 +74,13 @@ BANNER = r"""
 """
 
 DEFAULT_OUTPUT_DIR = os.path.join(os.getcwd(), "sairecon_output")
-DEFAULT_CONCURRENCY = 8
+DEFAULT_CONCURRENCY = 4          # host-level Python thread pool
 DEFAULT_HTTP_TIMEOUT = 10
+DEFAULT_RATE = 5.0               # global HTTP requests / second
+DEFAULT_TOOL_THREADS = 2         # external-tool concurrency (-t / --threads)
+DEFAULT_MAX_HOSTS = 200          # cap downstream host-level modules
+DEFAULT_PORT_SCAN_LIMIT = 200    # cap naabu targets
+DEFAULT_OUT_OF_SCOPE_FILE = "outofscope.txt"
 
 # ---------------------------------------------------------------------------
 # Required external tools.
@@ -110,9 +115,6 @@ REQUIRED_TOOLS = {
     "naabu":             {"used_by": "port_scan",
                           "install_linux":   "go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest",
                           "install_windows": "go install github.com/projectdiscovery/naabu/v2/cmd/naabu@latest"},
-    "nmap":              {"used_by": "port_scan",
-                          "install_linux":   "apt install nmap",
-                          "install_windows": "https://nmap.org/download.html"},
     "tlsx":              {"used_by": "ssl_cert",
                           "install_linux":   "go install github.com/projectdiscovery/tlsx/cmd/tlsx@latest",
                           "install_windows": "go install github.com/projectdiscovery/tlsx/cmd/tlsx@latest"},
@@ -167,10 +169,38 @@ REQUIRED_TOOLS = {
                           "install_windows": "dnspython pip dep used as fallback (no binary needed)"},
 }
 
+# Go packages installed by `sairecon install` (binary is derived from the path).
+GO_TOOLS = [
+    "github.com/projectdiscovery/subfinder/v2/cmd/subfinder@latest",
+    "github.com/projectdiscovery/httpx/cmd/httpx@latest",
+    "github.com/projectdiscovery/dnsx/cmd/dnsx@latest",
+    "github.com/projectdiscovery/naabu/v2/cmd/naabu@latest",
+    "github.com/projectdiscovery/tlsx/cmd/tlsx@latest",
+    "github.com/projectdiscovery/katana/cmd/katana@latest",
+    "github.com/projectdiscovery/asnmap/cmd/asnmap@latest",
+    "github.com/projectdiscovery/mapcidr/cmd/mapcidr@latest",
+    "github.com/projectdiscovery/uncover/cmd/uncover@latest",
+    "github.com/projectdiscovery/alterx/cmd/alterx@latest",
+    "github.com/tomnomnom/assetfinder@latest",
+    "github.com/tomnomnom/anew@latest",
+    "github.com/tomnomnom/unfurl@latest",
+    "github.com/tomnomnom/gf@latest",
+    "github.com/tomnomnom/waybackurls@latest",
+    "github.com/lc/gau/v2/cmd/gau@latest",
+    "github.com/sensepost/gowitness@latest",
+    "github.com/gwen001/github-subdomains@latest",
+    "github.com/ffuf/ffuf/v2@latest",
+]
+
+# Python CLI tools installed by `sairecon install` (not libraries).
+PYTHON_TOOLS = ["wafw00f", "arjun"]
+
 # Nice-to-have: module partially degrades without these but still runs.
 OPTIONAL_TOOLS = [
     "findomain", "github-subdomains", "alterx", "puredns",
     "whatweb", "gf", "anew", "unfurl",
+    # System binaries with working Python fallbacks.
+    "whois", "dig",
 ]
 
 # Run once against the apex domain, never per-subdomain.

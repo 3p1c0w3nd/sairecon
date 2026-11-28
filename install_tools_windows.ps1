@@ -129,14 +129,9 @@ foreach ($tool in $goTools) {
 }
 
 # ---------------------------------------------------------------------------
-# Step 4 -- Manual downloads (nmap, findomain)
+# Step 4 -- Manual downloads (findomain)
 # ---------------------------------------------------------------------------
 Info "[4/5] Manual installs check"
-if (-not (Get-Command nmap -ErrorAction SilentlyContinue)) {
-    Warn "nmap not found -- download: https://nmap.org/download.html"
-    Start-Process "https://nmap.org/download.html"
-} else { Success "nmap found" }
-
 if (-not (Get-Command findomain -ErrorAction SilentlyContinue)) {
     Info "Installing findomain..."
     try {

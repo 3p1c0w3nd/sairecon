@@ -1,6 +1,6 @@
 import os, tempfile
 from sairecon.core.base import BaseModule
-from sairecon.utils import dedupe_keep_order, tool_exists
+from sairecon.utils import dedupe_keep_order, filter_urls, tool_exists
 
 
 class URLDiscoveryModule(BaseModule):
@@ -8,9 +8,12 @@ class URLDiscoveryModule(BaseModule):
     description = "URL/endpoint discovery — katana (crawl) + gau + waybackurls, gf categorized"
     required_tools = ["katana"]
 
+    MAX_HOSTS = 30
+
     def execute(self):
         if not self.guard_required_tools():
             return self.findings
+        self.cap_hosts(self.MAX_HOSTS)
 
         all_urls, sources_used, sources_skipped = [], [], []
         apex = self.target
@@ -19,14 +22,22 @@ class URLDiscoveryModule(BaseModule):
         for host in self.hosts:
             url = f"https://{host}"
             self.log(f"Crawling {url} with katana...")
-            r = self.run(["katana", "-u", url, "-silent", "-jc", "-kf", "all", "-d", "3"], timeout_sec=180)
+            r = self.run([
+                "katana", "-u", url, "-silent", "-jc", "-kf", "all", "-d", "3",
+                "-rl", str(max(1, int(self.rate))),
+                "-c", str(max(1, self.tool_threads)),
+                "-p", str(max(1, self.tool_threads)),
+            ], timeout_sec=240)
             found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
             all_urls += found
         sources_used.append({"tool": "katana", "count": len(all_urls)})
 
         # 2. gau
         if tool_exists("gau"):
-            r = self.run(["gau", "--subs", apex], timeout_sec=180)
+            r = self.run(
+                ["gau", "--subs", apex, "--threads", str(max(1, self.tool_threads))],
+                timeout_sec=180,
+            )
             found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
             all_urls += found
             sources_used.append({"tool": "gau", "count": len(found)})
@@ -43,6 +54,10 @@ class URLDiscoveryModule(BaseModule):
             sources_skipped.append("waybackurls")
 
         merged = dedupe_keep_order(all_urls)
+        before_scope = len(merged)
+        merged = filter_urls(merged, self.out_of_scope)
+        if len(merged) != before_scope:
+            self.log(f"Out-of-scope filter removed {before_scope - len(merged)} URL(s)")
 
         # 4. gf categorisation
         gf_categories = {}

@@ -1,4 +1,3 @@
-import requests
 from sairecon.core.base import BaseModule
 
 REQUIRED_HEADERS = {
@@ -21,7 +20,7 @@ class SecurityPostureModule(BaseModule):
         score = 100
         present, missing = {}, []
         try:
-            resp = requests.get(url, timeout=8, verify=False, allow_redirects=True)
+            resp = self.http_get(url, timeout=8, verify=False, allow_redirects=True)
             hdrs = {k.lower(): v for k, v in resp.headers.items()}
             for key, meta in REQUIRED_HEADERS.items():
                 if key in hdrs:

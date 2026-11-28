@@ -1,0 +1,7 @@
+# Keep Windows launchers usable after clone/checkout.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Shell scripts stay LF.
+*.sh text eol=lf

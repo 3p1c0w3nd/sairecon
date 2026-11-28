@@ -26,7 +26,8 @@ class SSLCertModule(BaseModule):
     def _run_tlsx(self):
         self.log(f"Inspecting TLS certificates with tlsx ({len(self.hosts)} host(s))...")
         result = self.run(
-            ["tlsx", "-silent", "-json", "-san", "-cn", "-so", "-expired", "-self-signed"],
+            ["tlsx", "-silent", "-json", "-san", "-cn", "-so", "-expired", "-self-signed",
+             "-c", str(max(1, self.tool_threads))],
             timeout_sec=180,
             input_text="\n".join(self.hosts),
         )
@@ -61,7 +62,7 @@ class SSLCertModule(BaseModule):
                     else ("medium" if expiring_soon else None))
         self.add_finding(
             title=f"TLS Certificate Audit — {len(certs)} certificate(s)",
-            command="tlsx -silent -json -san -cn -so -expired -self-signed < host_list.txt",
+            command=f"tlsx -silent -json -san -cn -so -expired -self-signed -c {self.tool_threads} < host_list.txt",
             result={
                 "certificates": certs,
                 "expiring_within_30_days": expiring_soon,

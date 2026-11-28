@@ -1,0 +1,56 @@
+# SaiRecon out-of-scope list
+#
+# One domain per line. A domain also covers all of its subdomains.
+# Blank lines and lines starting with # are ignored.
+# Full URLs are accepted too; only the hostname is used.
+#
+# This file is pre-filled with the United Airlines VDP exclusions.
+# Edit it for any other program you scan.
+#
+# Examples:
+#   example.com
+#   *.staging.example.com
+#   https://internal.example.com/path
+
+# --- United Airlines VDP exclusions ---
+hotels.united.com
+vacations.united.com
+cars.united.com
+newsroom.united.com
+ir.united.com
+hub.united.com
+jobparters.united.com
+careers.united.com
+opinions.united.com
+globallinks.united.com
+dutyfree.united.com
+bigmetalbird.united.com
+globalservices.united.com
+uatp.united.com
+brand.united.com
+thanksamillion.united.com
+mystatus.united.com
+cruises.united.com
+cardmemberoffers.united.com
+uma.united.com
+packages.united.com
+chartercateringops.united.com
+salesuat.united.com
+chartersmanifest.united.com
+clubconferencerooms.united.com
+news.united.com
+qacars.united.com
+business.united.com
+business2.united.com
+pilothiring.united.com
+bp.ual.com
+ethicsandcompliancehub.ual.com
+
+# Related domains outside the United wildcard scope
+unitedmileageplus.com
+mileageplus.com
+unitedvacationsdive.com
+mpdining.rewardsnetwork.com
+booking.unitedcargo.com
+mycargo.unitedcargo.com
+customer.unitedcargo.com

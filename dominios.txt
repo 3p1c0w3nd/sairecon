@@ -1,0 +1,17 @@
+# SaiRecon - lista de dominios para scan-dominios.bat
+#
+# Un dominio por linea. Las lineas que empiezan con # se ignoran.
+# No pongas comentarios en la misma linea del dominio.
+#
+# Ejemplos (quita el # para activarlos):
+# example.com
+# www.example.com
+# *.example.com
+# https://sub.example.com/path
+#
+# Cuando termines, guarda el archivo y ejecuta:
+#   scan-dominios.bat
+#
+# Opciones extra se pasan a cada escaneo, por ejemplo:
+#   scan-dominios.bat --rate 3 --tool-threads 1 --max-hosts 100
+#   scan-dominios.bat --skip-modules screenshot,content_discovery,param_discovery

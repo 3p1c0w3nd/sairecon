@@ -1,4 +1,3 @@
-import requests
 from sairecon.core.base import BaseModule
 
 
@@ -12,7 +11,7 @@ class WaybackRobotsModule(BaseModule):
         for fname in ("robots.txt", "sitemap.xml"):
             url = f"https://{host}/{fname}"
             try:
-                resp = requests.get(url, timeout=6, verify=False)
+                resp = self.http_get(url, timeout=6, verify=False)
                 if resp.status_code == 200 and resp.text.strip():
                     result[fname] = {"found": True, "size_bytes": len(resp.text), "preview": resp.text[:1500]}
                 else:

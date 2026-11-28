@@ -3,16 +3,18 @@ subdomain_enum — multi-source subdomain discovery.
 
 Sources: subfinder, assetfinder, findomain,
          github-subdomains (needs GITHUB_TOKEN), crt.sh (pure HTTP).
-Resolution: dnsx with scaled timeout + -t 100 threads.
+Resolution: dnsx with a scaled timeout and conservative -t/-rl values.
 
-KEY FIX: dnsx timeout = min(900, max(180, candidates // 50))
-so large wildcard targets (30k+ subs) don't silently time out.
+dnsx timeout = min(900, max(300, candidates // 20)) so large wildcard
+targets do not silently time out while still keeping DNS traffic bounded.
 """
 import os
+import shutil
+import tempfile
 import urllib.request
 
 from sairecon.core.base import BaseModule
-from sairecon.utils import dedupe_keep_order, tool_exists
+from sairecon.utils import dedupe_keep_order, filter_hosts, tool_exists
 
 
 class SubdomainEnumModule(BaseModule):
@@ -34,7 +36,11 @@ class SubdomainEnumModule(BaseModule):
 
         # 1. subfinder
         self.log(f"subfinder passive enum for {apex}...")
-        r = self.run(["subfinder", "-d", apex, "-silent", "-all"], timeout_sec=300)
+        r = self.run([
+            "subfinder", "-d", apex, "-silent", "-all",
+            "-rl", str(max(1, int(self.rate))),
+            "-t", str(max(1, self.tool_threads)),
+        ], timeout_sec=300)
         found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
         all_candidates += found
         sources_used.append({"tool": "subfinder", "count": len(found)})
@@ -49,10 +55,19 @@ class SubdomainEnumModule(BaseModule):
         else:
             sources_skipped.append("assetfinder")
 
-        # 4. findomain
+        # 4. findomain (run in a temp cwd: it may write <target>.txt)
         if tool_exists("findomain"):
             self.log(f"findomain for {apex}...")
-            r = self.run(["findomain", "--target", apex, "--quiet"], timeout_sec=120)
+            tmpdir = tempfile.mkdtemp(prefix="sairecon-findomain-")
+            try:
+                r = self.run(
+                    ["findomain", "--target", apex, "--quiet",
+                     "--source-timeout", "10", "--source-budget", "60"],
+                    timeout_sec=120,
+                    cwd=tmpdir,
+                )
+            finally:
+                shutil.rmtree(tmpdir, ignore_errors=True)
             found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
             all_candidates += found
             sources_used.append({"tool": "findomain", "count": len(found)})
@@ -78,11 +93,15 @@ class SubdomainEnumModule(BaseModule):
         all_candidates += crt_found
         sources_used.append({"tool": "crt.sh", "count": len(crt_found)})
 
-        # Dedupe & filter to target domain only
+        # Dedupe, keep target domain only, then drop outofscope.txt domains.
         merged = dedupe_keep_order([
             s for s in all_candidates
             if s.endswith(f".{apex}") or s == apex
         ])
+        before_scope = len(merged)
+        merged = filter_hosts(merged, self.out_of_scope)
+        if len(merged) != before_scope:
+            self.log(f"Out-of-scope filter removed {before_scope - len(merged)} candidate(s)")
 
         self.add_finding(
             title=f"Subdomain Enumeration for {apex} ({len(merged)} unique candidates)",
@@ -99,11 +118,17 @@ class SubdomainEnumModule(BaseModule):
         # 7. Resolve with dnsx — scaled timeout
         resolved: list = []
         if tool_exists("dnsx"):
-            # ~50 resolutions/sec at -t 100; floor 180s, cap 900s
-            dnsx_timeout = min(900, max(180, len(merged) // 50))
-            self.log(f"Resolving {len(merged)} candidates with dnsx (timeout={dnsx_timeout}s, -t 100)...")
+            # Conservative DNS rate: never burst the target's resolvers.
+            dnsx_threads = max(5, min(50, self.tool_threads * 10))
+            dnsx_rate = max(10, min(300, int(self.rate * 20)))
+            dnsx_timeout = min(900, max(300, len(merged) // 20))
+            self.log(
+                f"Resolving {len(merged)} candidates with dnsx "
+                f"(timeout={dnsx_timeout}s, -t {dnsx_threads}, -rl {dnsx_rate})..."
+            )
             r = self.run(
-                ["dnsx", "-silent", "-a", "-resp", "-t", "100"],
+                ["dnsx", "-silent", "-a", "-resp",
+                 "-t", str(dnsx_threads), "-rl", str(dnsx_rate)],
                 timeout_sec=dnsx_timeout,
                 input_text="\n".join(merged),
             )
@@ -119,7 +144,7 @@ class SubdomainEnumModule(BaseModule):
             resolved = dedupe_keep_order(resolved)
             self.add_finding(
                 title=f"DNS-Resolved Subdomains ({len(resolved)} / {len(merged)})",
-                command=f"dnsx -silent -a -resp -t 100  [timeout={dnsx_timeout}s]",
+                command=f"dnsx -silent -a -resp -t {dnsx_threads} -rl {dnsx_rate}  [timeout={dnsx_timeout}s]",
                 result={"resolved_count": len(resolved), "resolved_hosts": resolved},
                 severity=None,
             )

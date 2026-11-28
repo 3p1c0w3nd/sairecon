@@ -60,7 +60,7 @@ echo -e "${BOLD}[1/6] System packages${RESET}"
 if [[ "$OS" == "linux" ]]; then
     sudo apt-get update -y -q
     sudo apt-get install -y -q \
-        whois dnsutils nmap jq git curl unzip wget ruby-full build-essential \
+        whois dnsutils jq git curl unzip wget ruby-full build-essential \
         python3 python3-pip python3-venv libpcap-dev
     # whatweb via gem (apt version is often outdated)
     if ! command -v whatweb &>/dev/null; then
@@ -72,7 +72,7 @@ elif [[ "$OS" == "macos" ]]; then
         warn "Homebrew not found. Installing..."
         /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
     fi
-    brew install whois bind nmap jq git curl unzip wget ruby python3 libpcap
+    brew install whois bind jq git curl unzip wget ruby python3 libpcap
     gem install whatweb --quiet
     success "macOS packages installed"
 fi

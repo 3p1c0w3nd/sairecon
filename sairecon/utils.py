@@ -1,24 +1,69 @@
 """
 Shared helpers: subprocess execution, tool detection, target parsing,
-unique output-path generation.
+unique output-path generation, global rate limiting and out-of-scope filtering.
 """
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 
 IS_WINDOWS = sys.platform.startswith("win")
 
 
 def tool_exists(tool_name: str) -> bool:
-    return shutil.which(tool_name) is not None
+    """Check PATH plus the current venv and the user's Go bin directory."""
+    if shutil.which(tool_name):
+        return True
+    candidates = [
+        os.path.dirname(sys.executable),
+        os.path.join(os.path.expanduser("~"), "go", "bin"),
+    ]
+    suffixes = (".exe", ".bat", ".cmd", "") if IS_WINDOWS else ("",)
+    for directory in candidates:
+        for suffix in suffixes:
+            if os.path.isfile(os.path.join(directory, tool_name + suffix)):
+                return True
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Global rate limiting
+# ---------------------------------------------------------------------------
+
+class RateLimiter:
+    """Thread-safe global request limiter.
+
+    Spaces requests evenly so N threads cannot burst the target. A rate <= 0
+    disables limiting (not recommended).
+    """
+
+    def __init__(self, rate: float):
+        try:
+            self.rate = float(rate)
+        except (TypeError, ValueError):
+            self.rate = 0.0
+        self.min_interval = (1.0 / self.rate) if self.rate > 0 else 0.0
+        self._lock = threading.Lock()
+        self._next_at = 0.0
+
+    def acquire(self) -> None:
+        if self.min_interval <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            if self._next_at > now:
+                time.sleep(self._next_at - now)
+                now = time.monotonic()
+            self._next_at = max(now, self._next_at) + self.min_interval
 
 
 @dataclass
@@ -35,8 +80,9 @@ def run_command(
     cmd_args: List[str],
     timeout_sec: int = 120,
     input_text: Optional[str] = None,
+    cwd: Optional[str] = None,
 ) -> CommandResult:
-    cmd_str = " ".join(cmd_args)
+    cmd_str = subprocess.list2cmdline(cmd_args)
     start = time.time()
     try:
         proc = subprocess.run(
@@ -44,7 +90,10 @@ def run_command(
             input=input_text,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_sec,
+            cwd=cwd,
         )
         return CommandResult(
             cmd=cmd_str,
@@ -56,7 +105,7 @@ def run_command(
     except subprocess.TimeoutExpired as e:
         partial_stdout = ""
         if e.stdout:
-            partial_stdout = e.stdout.decode("utf-8", errors="ignore") if isinstance(e.stdout, bytes) else e.stdout
+            partial_stdout = e.stdout.decode("utf-8", errors="replace") if isinstance(e.stdout, bytes) else e.stdout
         return CommandResult(
             cmd=cmd_str,
             returncode=-1,
@@ -171,7 +220,6 @@ def make_scan_output_dir(base_dir: str, target_raw: str) -> str:
     Every scan gets its own folder — re-scanning the same target never
     overwrites a previous run.
     """
-    import os
     # Replace leading *. with "wildcard_" so the folder name is valid
     clean = target_raw.lstrip("*").lstrip(".")
     prefix = "wildcard_" if target_raw.startswith("*") else ""
@@ -190,3 +238,114 @@ def dedupe_keep_order(items: List[str]) -> List[str]:
             seen.add(item)
             out.append(item)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Out-of-scope handling
+# ---------------------------------------------------------------------------
+
+def _normalize_host_value(value: str) -> Optional[str]:
+    """Normalise a host, URL or wildcard entry to a bare lowercase hostname."""
+    if not value:
+        return None
+    v = value.strip().strip("'\"").lower()
+    if not v or v.startswith("#"):
+        return None
+    # Remove URL scheme
+    v = re.sub(r"^[a-z][a-z0-9+.-]*://", "", v)
+    # Remove path / query / fragment
+    v = v.split("/")[0].split("?")[0].split("#")[0]
+    # Remove userinfo
+    if "@" in v:
+        v = v.rsplit("@", 1)[-1]
+    # IPv6 literal [::1]:443 -> ::1
+    if v.startswith("[") and "]" in v:
+        v = v[1:v.index("]")]
+    elif v.count(":") == 1:
+        # host:port -> host
+        v = v.split(":")[0]
+    # Trim wildcard prefix and dots
+    v = v.strip().strip(".")
+    if v.startswith("*."):
+        v = v[2:]
+    return v or None
+
+
+def load_out_of_scope(path: Optional[str]) -> List[str]:
+    """Load out-of-scope domains from a text file.
+
+    Rules:
+      - one entry per line;
+      - blank lines and lines starting with ``#`` are ignored;
+      - inline comments (`` # ...``) are ignored;
+      - ``example.com`` covers the domain and every subdomain;
+      - ``*.example.com`` and ``.example.com`` are accepted too;
+      - full URLs are accepted (only the host is used).
+    """
+    if not path:
+        return []
+    try:
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as fh:
+            lines = fh.readlines()
+    except (OSError, IOError):
+        return []
+
+    entries: List[str] = []
+    for line in lines:
+        raw = line.strip()
+        if not raw or raw.startswith("#"):
+            continue
+        raw = re.split(r"\s+#", raw, maxsplit=1)[0].strip()
+        if not raw:
+            continue
+        host = _normalize_host_value(raw)
+        if host and host not in entries:
+            entries.append(host)
+    return entries
+
+
+def is_out_of_scope(value: str, patterns: Iterable[str]) -> bool:
+    """Return True when a host/URL matches any out-of-scope domain."""
+    patterns = list(patterns or [])
+    if not patterns:
+        return False
+    host = _normalize_host_value(value)
+    if not host:
+        return False
+    for pattern in patterns:
+        p = str(pattern).strip().lower().strip("*.")
+        if not p:
+            continue
+        if host == p or host.endswith("." + p):
+            return True
+    return False
+
+
+def filter_hosts(hosts: Iterable[str], patterns: Iterable[str]) -> List[str]:
+    patterns = list(patterns or [])
+    if not patterns:
+        return list(hosts)
+    return [h for h in hosts if not is_out_of_scope(h, patterns)]
+
+
+def filter_urls(urls: Iterable[str], patterns: Iterable[str]) -> List[str]:
+    patterns = list(patterns or [])
+    if not patterns:
+        return list(urls)
+    return [u for u in urls if not is_out_of_scope(u, patterns)]
+
+
+def find_default_out_of_scope_file() -> Optional[str]:
+    """Find ``outofscope.txt`` in the current directory or project root."""
+    candidates = [
+        os.path.join(os.getcwd(), "outofscope.txt"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "outofscope.txt"),
+    ]
+    seen = set()
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if os.path.isfile(candidate):
+            return candidate
+    return None

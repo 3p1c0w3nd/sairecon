@@ -1,4 +1,3 @@
-import requests
 from sairecon.core.base import BaseModule
 
 SENSITIVE_PATHS = [
@@ -22,13 +21,14 @@ class SensitiveFilesModule(BaseModule):
     name = "sensitive_files"
     description = "Known sensitive-file exposure check (.env, .git, backups) — GET only, no fuzzing"
     required_tools = []
+    MAX_HOSTS = 50
 
     def _check_host(self, host: str) -> list:
         exposed = []
         for item in SENSITIVE_PATHS:
             url = f"https://{host}{item['path']}"
             try:
-                resp = requests.get(url, timeout=4, verify=False, allow_redirects=False)
+                resp = self.http_get(url, timeout=4, verify=False, allow_redirects=False)
                 if resp.status_code == 200 and len(resp.text) > 10:
                     exposed.append({"file": item["name"], "path": item["path"],
                                     "url": url, "severity": item["severity"]})
@@ -38,6 +38,7 @@ class SensitiveFilesModule(BaseModule):
         return exposed
 
     def execute(self):
+        self.cap_hosts(self.MAX_HOSTS)
         raw = self.map_hosts(self._check_host)
         exposed_by_host = {h: v for h, v in raw.items() if isinstance(v, list) and v}
         all_exp = [f for files in exposed_by_host.values() for f in files]

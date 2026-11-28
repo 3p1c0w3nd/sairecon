@@ -11,11 +11,16 @@ class LiveReconModule(BaseModule):
         if not self.guard_required_tools():
             return self.findings
 
-        self.log(f"Probing {len(self.hosts)} host(s) with httpx...")
+        self.log(
+            f"Probing {len(self.hosts)} host(s) with httpx "
+            f"(rate={int(self.rate)} req/s, t={self.tool_threads})..."
+        )
         cmd = [
             "httpx", "-silent", "-json",
             "-status-code", "-title", "-tech-detect",
             "-cname", "-location", "-content-length", "-asn", "-ip",
+            "-rl", str(max(1, int(self.rate))),
+            "-t", str(max(1, self.tool_threads)),
         ]
         result = self.run(cmd, timeout_sec=300, input_text="\n".join(self.hosts))
 

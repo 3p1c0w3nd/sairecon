@@ -9,6 +9,11 @@ Flow:
   4. Remaining modules run against appropriate host lists.
   5. url_discovery output is passed to js_secrets + param_discovery via shared_context.
 
+Network discipline:
+  - Every Python HTTP request goes through one shared RateLimiter.
+  - External tools receive rate/concurrency flags from the same settings.
+  - Host lists are capped by --max-hosts before the noisy modules run.
+
 Module isolation:
   Every module's execute() is wrapped in an independent try/except.
   An unhandled exception records an error finding and the pipeline continues.
@@ -21,7 +26,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from sairecon.utils import Target
+from sairecon.utils import RateLimiter, Target, filter_hosts, filter_urls
 
 
 def _load_dotenv() -> None:
@@ -110,20 +115,49 @@ class ReconOrchestrator:
         target: Target,
         modules_to_run: Optional[List[str]] = None,
         output_dir: str = ".",
-        concurrency: int = 8,
+        concurrency: int = 4,
         log_callback=None,
+        rate: float = 5.0,
+        tool_threads: int = 2,
+        out_of_scope: Optional[List[str]] = None,
+        max_hosts: int = 200,
+        port_scan_limit: int = 200,
     ):
         self.target = target
         self.modules_to_run = modules_to_run
         self.output_dir = output_dir
-        self.concurrency = concurrency
+        self.concurrency = max(1, int(concurrency))
         self.log_callback = log_callback
+        self.rate = float(rate)
+        self.tool_threads = max(1, int(tool_threads))
+        self.out_of_scope = list(out_of_scope or [])
+        self.max_hosts = max(0, int(max_hosts))
+        self.port_scan_limit = max(0, int(port_scan_limit))
 
     def _log(self, module: str, message: str) -> None:
         if self.log_callback:
             self.log_callback(module, message)
         else:
             print(f"[{module}] {message}", flush=True)
+
+    def _scope_filter(self, hosts: List[str], module: str) -> List[str]:
+        if not self.out_of_scope:
+            return hosts
+        before = len(hosts)
+        kept = filter_hosts(hosts, self.out_of_scope)
+        removed = before - len(kept)
+        if removed:
+            self._log(module, f"Out-of-scope filter removed {removed} host(s)")
+        return kept
+
+    def _cap(self, hosts: List[str], limit: int, module: str) -> List[str]:
+        if limit and limit > 0 and len(hosts) > limit:
+            self._log(
+                module,
+                f"Capping host list to {limit} (from {len(hosts)}) to avoid network saturation",
+            )
+            return hosts[:limit]
+        return hosts
 
     def run(self) -> Dict[str, Any]:
         from sairecon.config import MODULE_ORDER, DOMAIN_LEVEL_MODULES, VERSION
@@ -136,7 +170,15 @@ class ReconOrchestrator:
         started_at = datetime.now(timezone.utc).isoformat()
         t_start = time.time()
 
-        shared: Dict[str, Any] = {"concurrency": self.concurrency}
+        shared: Dict[str, Any] = {
+            "concurrency": self.concurrency,
+            "rate": self.rate,
+            "tool_threads": self.tool_threads,
+            "out_of_scope": self.out_of_scope,
+            "rate_limiter": RateLimiter(self.rate),
+            "max_hosts": self.max_hosts,
+            "port_scan_limit": self.port_scan_limit,
+        }
         all_findings: List[Dict[str, Any]] = []
         modules_run: List[str] = []
         modules_status: Dict[str, str] = {}
@@ -168,6 +210,18 @@ class ReconOrchestrator:
                     continue
             else:
                 hosts = live_hosts if live_hosts else [apex]
+
+            hosts = self._scope_filter(hosts, mod_name)
+            if not hosts:
+                self._log(mod_name, "No in-scope hosts — skipping module.")
+                modules_status[mod_name] = "skipped"
+                modules_timing[mod_name] = 0.0
+                continue
+
+            if mod_name == "port_scan":
+                hosts = self._cap(hosts, self.port_scan_limit, mod_name)
+            elif mod_name not in DOMAIN_LEVEL_MODULES:
+                hosts = self._cap(hosts, self.max_hosts, mod_name)
 
             self._log(mod_name, f"Starting ...")
             shared["all_findings"] = list(all_findings)
@@ -254,14 +308,22 @@ class ReconOrchestrator:
                                 f"candidates (capped at 500) for downstream."
                             )
                             break
+                resolved_hosts = self._scope_filter(resolved_hosts, mod_name)
                 self._log(mod_name, f"Resolved hosts: {len(resolved_hosts)}")
 
             if mod_name == "live_recon":
-                live_hosts = getattr(mod, "live_hosts", [])
+                live_hosts = self._scope_filter(getattr(mod, "live_hosts", []), mod_name)
                 self._log(mod_name, f"Live hosts: {len(live_hosts)}")
 
             if mod_name == "url_discovery":
-                shared["discovered_urls"] = getattr(mod, "discovered_urls", [])
+                discovered = getattr(mod, "discovered_urls", [])
+                if self.out_of_scope:
+                    before = len(discovered)
+                    discovered = filter_urls(discovered, self.out_of_scope)
+                    removed = before - len(discovered)
+                    if removed:
+                        self._log(mod_name, f"Out-of-scope filter removed {removed} URL(s)")
+                shared["discovered_urls"] = discovered
 
         finished_at = datetime.now(timezone.utc).isoformat()
         duration = round(time.time() - t_start, 2)
@@ -274,6 +336,9 @@ class ReconOrchestrator:
             "started_at": started_at,
             "finished_at": finished_at,
             "duration_sec": duration,
+            "rate_limit": self.rate,
+            "tool_threads": self.tool_threads,
+            "out_of_scope": self.out_of_scope,
             "resolved_hosts": resolved_hosts,
             "live_hosts": live_hosts,
             "modules_run": modules_run,
