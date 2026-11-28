@@ -21,6 +21,8 @@ htmlcov/
 sairecon_output/
 screenshots/
 *.sqlite3
+resume.cfg
+united.com.txt
 
 # Report files generated at runtime
 *.html
