@@ -188,6 +188,35 @@ Sources: subfinder, assetfinder, findomain, github-subdomains, crt.sh,
 Cert Spotter, AlienVault OTX, Wayback CDX, Anubis, HackerTarget, RapidDNS,
 plus optional amass/chaos/VirusTotal in deep mode.
 
+### Web port discovery (`naabu` + `httpx`)
+
+Use `scan_web_ports.py` for browser-facing ports: naabu discovers open ports,
+then httpx validates HTTP/HTTPS and captures status, title, server and tech.
+
+```bash
+python scan_web_ports.py dominios.txt
+python scan_web_ports.py dominios.txt --dry-run
+python scan_web_ports.py dominios.txt --rate 50 --http-rate 5
+python scan_web_ports.py dominios.txt --httpx-only --ports 80,443,8080,8443
+```
+
+Results: `open-ports.txt`, `web-services.txt`, `web-services.tsv` and
+`summary.json` under `web-ports_<timestamp>/`.
+
+### DNS resolver for lists
+
+Use `resolver.py` to resolve a file of domains/subdomains with dnspython:
+
+```bash
+python resolver.py dominios.txt
+python resolver.py dominios.txt --dry-run
+python resolver.py dominios.txt --types A,AAAA,CNAME,MX
+python resolver.py dominios.txt --nameservers 1.1.1.1,8.8.8.8 --threads 3 --rate 10
+```
+
+Results: `resolved.txt`, `exists.txt`, `unresolved.txt`, `results.tsv`,
+`results.jsonl` and `summary.json` under `resolver_<timestamp>/`.
+
 ---
 
 ## Usage reference

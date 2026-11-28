@@ -590,6 +590,72 @@ sairecon scan example.com --subdomains --no-resolve --yes
 sairecon scan example.com --subdomains --print-subdomains --no-resolve --yes
 ```
 
+### Solo puertos web (naabu + httpx)
+
+`scan_web_ports.py` descubre puertos con **naabu** y valida HTTP/HTTPS con
+**httpx**. Es la combinación correcta: naabu encuentra puertos; httpx dice
+cuáles son servicios web y captura status, título, servidor y tecnología.
+
+```powershell
+# Lista de dominios/subdominios en dominios.txt
+python scan_web_ports.py dominios.txt
+
+# Plan sin enviar tráfico
+python scan_web_ports.py dominios.txt --dry-run
+
+# Rate conservador
+python scan_web_ports.py dominios.txt --rate 50 --http-rate 5 --threads 2 --http-threads 2
+
+# Puertos concretos
+python scan_web_ports.py dominios.txt --ports 80,443,8080,8443
+
+# Sin naabu: solo probar HTTP en los puertos indicados
+python scan_web_ports.py dominios.txt --httpx-only --ports 80,443,8080,8443
+```
+
+Salida en `web-ports_<fecha>/`:
+
+```text
+open-ports.txt        host:puerto
+web-services.txt      URL [status] título | servidor | tecnología
+web-services.tsv      tabla para Excel
+web-services.jsonl    salida JSON de httpx
+summary.json          contadores y configuración
+```
+
+Aplica `outofscope.txt` por defecto y salta wildcards; usa una lista de
+subdominios concretos para escanear un wildcard.
+
+### Resolver listas de dominios (`resolver.py`)
+
+`resolver.py` resuelve A, AAAA y CNAME por defecto; permite añadir MX, NS,
+TXT y SOA. Usa dnspython, rate limit global y concurrencia acotada.
+
+```powershell
+# Lista de dominios/subdominios
+python resolver.py dominios.txt
+
+# Plan sin consultar DNS
+python resolver.py dominios.txt --dry-run
+
+# Tipos adicionales
+python resolver.py dominios.txt --types A,AAAA,CNAME,MX
+
+# Nameservers concretos y rate conservador
+python resolver.py dominios.txt --nameservers 1.1.1.1,8.8.8.8 --threads 3 --rate 10
+```
+
+Salida en `resolver_<fecha>/`:
+
+```text
+resolved.txt      hosts con A, AAAA o CNAME
+exists.txt        hosts con cualquier registro
+unresolved.txt    NXDOMAIN, timeout, error o sin respuesta
+results.tsv       tabla host/status/A/AAAA/CNAME/MX/NS/TXT/SOA
+results.jsonl     un JSON por host
+summary.json      contadores y configuración
+```
+
 ### Batch de varios dominios con salida JSON
 
 ```powershell
@@ -673,6 +739,8 @@ configuración.
 | `outofscope.txt` | Dominios excluidos (prellenado con United VDP) |
 | `dominios.txt` | Lista de dominios para el modo lote |
 | `scan-dominios.bat` | Lanzador del escaneo por lotes |
+| `scan_web_ports.py` | Puertos web con naabu + httpx para un archivo de dominios |
+| `resolver.py` | Resolución DNS masiva de una lista de dominios |
 | `GUIA-USO.md` | Esta guía |
 
 Cambios destacados en archivos existentes:

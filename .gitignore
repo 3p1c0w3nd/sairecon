@@ -24,6 +24,10 @@ screenshots/
 resume.cfg
 united.com.txt
 
+# Standalone script outputs
+resolver_*/
+web-ports_*/
+
 # Report files generated at runtime
 *.html
 *.json
