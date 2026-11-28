@@ -285,6 +285,61 @@ sairecon scan api.example.com
 sairecon scan example.com --install-missing --yes
 ```
 
+### 7.6 Solo extracción de subdominios (`--subdomains`)
+
+Este modo ejecuta **únicamente** el módulo de subdominios, con todas las
+fuentes pasivas disponibles, y escribe listas de texto en lugar de los
+reportes HTML/Markdown:
+
+```powershell
+sairecon scan example.com --subdomains --yes
+```
+
+Salida:
+
+```text
+sairecon_output\example.com_20261128_101500\
+  example.com_subdomains.txt      todos los subdominios únicos
+  example.com_resolved.txt        hosts resueltos con dnsx
+  example.com_subdomains.json     conteos, fuentes y listas completas
+```
+
+Opciones específicas:
+
+```powershell
+# Sin resolver DNS (más rápido y totalmente pasivo)
+sairecon scan example.com --subdomains --no-resolve --yes
+
+# Imprimir todos los nombres por pantalla
+sairecon scan example.com --subdomains --print-subdomains --yes
+
+# Aplicar rate limit y alcance
+sairecon scan example.com --subdomains --rate 2 --tool-threads 1 --yes
+sairecon scan example.com --subdomains --out-of-scope outofscope.txt --yes
+```
+
+Fuentes incluidas:
+
+- Herramientas: subfinder, assetfinder, findomain, github-subdomains.
+- APIs pasivas: crt.sh, Cert Spotter, AlienVault OTX, Wayback CDX, Anubis,
+  HackerTarget, RapidDNS.
+- Modo profundo: amass y chaos (si están instalados), VirusTotal (si hay
+  `VT_API_KEY`).
+- Resolución: dnsx (se puede desactivar con `--no-resolve`).
+
+Claves opcionales en `.env`:
+
+```text
+CHAOS_KEY=...
+VT_API_KEY=...
+```
+
+También funciona en lote:
+
+```powershell
+scan-dominios.bat --subdomains --no-resolve
+```
+
 ---
 
 ## 8. Escaneo por lotes
@@ -327,6 +382,8 @@ scan-dominios.bat --rate 3 --tool-threads 1 --max-hosts 100
 scan-dominios.bat --skip-modules screenshot,content_discovery,param_discovery
 
 scan-dominios.bat --modules dns_recon,live_recon,port_scan --format json
+
+scan-dominios.bat --subdomains --no-resolve
 
 scan-dominios.bat --dry-run
 ```
@@ -415,7 +472,7 @@ sairecon scan example.com --yes --rate 10 --tool-threads 4 --max-hosts 500
 |---|---|---|---|
 | 1 | `whois_recon` | WHOIS | `whois` o python-whois |
 | 2 | `dns_recon` | Registros DNS y AXFR | `dig` o dnspython |
-| 3 | `subdomain_enum` | Subdominios + resolución | subfinder, assetfinder, findomain, github-subdomains, crt.sh, dnsx |
+| 3 | `subdomain_enum` | Subdominios + resolución | subfinder, assetfinder, findomain, github-subdomains, amass, chaos, crt.sh, Cert Spotter, OTX, Wayback, Anubis, HackerTarget, RapidDNS, VirusTotal, dnsx |
 | 4 | `asn_cloud_recon` | ASN → CIDR | asnmap, mapcidr |
 | 5 | `passive_exposure` | Activos indexados | uncover |
 | 6 | `live_recon` | HTTP/S, título, tech, redirects | httpx |
@@ -520,6 +577,19 @@ sairecon scan example.com --yes `
 sairecon scan example.com --yes --modules port_scan --port-scan-limit 50 --rate 3
 ```
 
+### Solo subdominios
+
+```powershell
+# Lista completa + resolución
+sairecon scan example.com --subdomains --yes
+
+# Lista rápida sin DNS
+sairecon scan example.com --subdomains --no-resolve --yes
+
+# Ver todo por pantalla
+sairecon scan example.com --subdomains --print-subdomains --no-resolve --yes
+```
+
 ### Batch de varios dominios con salida JSON
 
 ```powershell
@@ -563,6 +633,8 @@ sairecon scan api.example.com --dry-run
 | El lote no encuentra `scan_one` | Corregido; usa el `scan-dominios.bat` actual |
 | El escaneo tarda demasiado | Baja `--max-hosts`, usa `--skip-modules` o `--rate` más bajo |
 | `subdomain_enum` tarda mucho | Omítelo (`--skip-modules subdomain_enum`) o reduce el alcance |
+| `--subdomains` devuelve 0 | Revisa `sources_failed`/`sources_skipped` en el JSON; algunas APIs bloquean la IP o piden clave |
+| `--subdomains` tarda en acabar | Usa `--no-resolve`; amass/chaos solo corren en modo profundo |
 | Un módulo sale `skipped` | Falta la herramienta; revisa `sairecon doctor` |
 | Se creó un `<dominio>.txt` | Corregido: findomain se ejecuta en un directorio temporal |
 
@@ -606,12 +678,15 @@ configuración.
 Cambios destacados en archivos existentes:
 
 - `sairecon/cli.py`: comandos `install`, `--rate`, `--tool-threads`,
-  `--max-hosts`, `--out-of-scope`, `--dry-run`, `--install-missing`.
+  `--max-hosts`, `--out-of-scope`, `--subdomains`, `--no-resolve`,
+  `--print-subdomains`, `--dry-run`, `--install-missing`.
 - `sairecon/utils.py`: `RateLimiter`, parser de `outofscope.txt`, subprocess
   UTF-8.
 - `sairecon/core/base.py`: filtro de hosts, `http_get` con rate limit,
   redacción correcta de `-t`.
 - `sairecon/core/orchestrator.py`: rate compartido, filtro de alcance y topes.
+- `sairecon/modules/subdomain_enum_mod.py`: fuentes pasivas adicionales y
+  modo profundo para `--subdomains`.
 - `sairecon/modules/port_scan_mod.py`: solo naabu, sin nmap.
 - Resto de módulos: flags de rate/concurrencia y `http_get`.
 
@@ -645,4 +720,9 @@ sairecon scan example.com --no-out-of-scope
 # Módulos
 sairecon scan example.com --modules dns_recon,live_recon,port_scan
 sairecon scan example.com --skip-modules screenshot,content_discovery
+
+# Solo subdominios
+sairecon scan example.com --subdomains --yes
+sairecon scan example.com --subdomains --no-resolve --print-subdomains --yes
+scan-dominios.bat --subdomains --no-resolve
 ```

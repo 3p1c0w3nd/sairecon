@@ -143,6 +143,10 @@ sairecon scan example.com --dry-run
 
 # Out-of-scope domains (defaults to ./outofscope.txt)
 sairecon scan example.com --out-of-scope outofscope.txt
+
+# Subdomain-only extraction (all passive sources)
+sairecon scan example.com --subdomains --yes
+sairecon scan example.com --subdomains --no-resolve --print-subdomains --yes
 ```
 
 ### Batch scanning from `dominios.txt`
@@ -161,11 +165,28 @@ every scan:
 scan-dominios.bat --rate 3 --tool-threads 1 --max-hosts 100
 scan-dominios.bat --skip-modules screenshot,content_discovery,param_discovery
 scan-dominios.bat --modules dns_recon,live_recon,port_scan
+scan-dominios.bat --subdomains --no-resolve
 ```
 
 Each domain gets its own `sairecon_output/<domain>_<timestamp>/` folder.
 Domains listed in `outofscope.txt` are rejected before any traffic is sent,
 and the batch continues with the next domain.
+
+### Subdomain-only extraction
+
+`--subdomains` runs **only** the subdomain module, using every passive source
+available, and writes plain-text lists instead of full reports:
+
+```text
+sairecon_output/<domain>_<timestamp>/
+  <domain>_subdomains.txt      all unique subdomains
+  <domain>_resolved.txt        hosts resolved by dnsx (if enabled)
+  <domain>_subdomains.json     counts, sources used/skipped/failed, full list
+```
+
+Sources: subfinder, assetfinder, findomain, github-subdomains, crt.sh,
+Cert Spotter, AlienVault OTX, Wayback CDX, Anubis, HackerTarget, RapidDNS,
+plus optional amass/chaos/VirusTotal in deep mode.
 
 ---
 
@@ -190,6 +211,9 @@ OPTIONS
   --port-scan-limit  Cap naabu targets  (default: 200)
   --out-of-scope  Out-of-scope domains file  (default: ./outofscope.txt)
   --no-out-of-scope  Disable scope filtering  (dangerous)
+  --subdomains    Only extract subdomains with all passive sources
+  --no-resolve    With --subdomains, skip dnsx resolution
+  --print-subdomains  With --subdomains, print every name to stdout
   --dry-run       Print the plan and exit without network traffic
   --install-missing  Install missing Python/Go tools before scanning
   -h, --help      Show help
@@ -236,7 +260,7 @@ breach_check        nvd_correlate
 |---|---|---|---|---|
 | 1 | `whois_recon` | WHOIS registration data | `whois` binary | python-whois ✓ |
 | 2 | `dns_recon` | Full DNS record enumeration | `dig` | dnspython ✓ |
-| 3 | `subdomain_enum` | Multi-source subdomain discovery + DNS resolution | subfinder, assetfinder, findomain, github-subdomains, dnsx | archive only |
+| 3 | `subdomain_enum` | Multi-source subdomain discovery + DNS resolution | subfinder, assetfinder, findomain, github-subdomains, amass, chaos, crt.sh, Cert Spotter, OTX, Wayback, Anubis, HackerTarget, RapidDNS, VirusTotal, dnsx | archive only |
 | 4 | `asn_cloud_recon` | ASN → CIDR mapping, cloud provider detection | asnmap, mapcidr | ipwhois ✓ |
 | 5 | `passive_exposure` | Internet-wide asset discovery | uncover (Shodan/Censys) | public engines |
 | 6 | `live_recon` | HTTP/S probe — status, title, tech, redirects | httpx | requests ✓ |

@@ -11,8 +11,10 @@ Network controls:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
+from datetime import datetime, timezone
 from typing import Callable, List, Optional
 
 from rich.console import Console
@@ -33,6 +35,7 @@ from sairecon.utils import (
     load_out_of_scope,
     make_scan_output_dir,
     parse_target,
+    RateLimiter,
     tool_exists,
 )
 
@@ -75,8 +78,172 @@ def _modules_from_args(args: argparse.Namespace) -> Optional[List[str]]:
     return modules
 
 
+def _file_stem(target) -> str:
+    clean = target.raw.lstrip("*").lstrip(".")
+    prefix = "wildcard_" if target.raw.startswith("*") else ""
+    return f"{prefix}{clean}"
+
+
+def _ensure_dependencies(args: argparse.Namespace) -> None:
+    if not getattr(args, "install_missing", False):
+        return
+    from sairecon.installer import missing_tools, run_install
+
+    missing = missing_tools()
+    if not missing:
+        console.print(f"  [{CLR_OK}]{SYM_OK} All required tools already present.[/{CLR_OK}]")
+        return
+
+    console.print(phase_sep("INSTALL MISSING TOOLS"))
+    console.print(f"  Missing: {', '.join(missing)}")
+    res = run_install()
+    console.print(f"  Python deps: {res['python']} | Go tools: {res['go']}")
+    if res["missing_after"]:
+        console.print(
+            f"  [{CLR_WARN}]Still missing: {', '.join(res['missing_after'])}[/{CLR_WARN}]"
+        )
+
+
+def _run_subdomains_only(args: argparse.Namespace, target, output_dir: str,
+                         oos_patterns: List[str]) -> None:
+    """Extract subdomains only, using every passive source available."""
+    from sairecon.modules.subdomain_enum_mod import SubdomainEnumModule
+
+    console.print(phase_sep("SUBDOMAIN EXTRACTION"))
+
+    if args.modules or args.skip_modules:
+        console.print(
+            f"  [{CLR_WARN}]--modules/--skip-modules are ignored with --subdomains.[/{CLR_WARN}]"
+        )
+
+    if args.dry_run:
+        console.print("  No network requests will be made.\n")
+        console.print(f"  [{CLR_INFO}]Sources:[/{CLR_INFO}] {', '.join(SubdomainEnumModule.SOURCES)}")
+        console.print(f"  [{CLR_INFO}]Rate:[/{CLR_INFO}] {args.rate} req/s | "
+                      f"tool threads: {args.threads}")
+        console.print(f"  [{CLR_INFO}]Resolution:[/{CLR_INFO}] "
+                      f"{'dnsx' if not args.no_resolve else 'disabled (--no-resolve)'}")
+        if oos_patterns:
+            preview = ", ".join(oos_patterns[:12])
+            more = " ..." if len(oos_patterns) > 12 else ""
+            console.print(f"  [{CLR_INFO}]Scope exclusions:[/{CLR_INFO}] {preview}{more}")
+        console.print(f"\n[{CLR_OK}]  {SYM_OK} Dry run completed.[/{CLR_OK}]\n")
+        return
+
+    _ensure_dependencies(args)
+
+    shared = {
+        "concurrency": args.concurrency,
+        "rate": args.rate,
+        "tool_threads": args.threads,
+        "out_of_scope": oos_patterns,
+        "rate_limiter": RateLimiter(args.rate),
+        "resolve_subdomains": not args.no_resolve,
+        "deep_subdomains": True,
+    }
+    mod = SubdomainEnumModule(
+        target=target.apex_domain,
+        log_callback=_make_log_cb(),
+        hosts=[target.apex_domain],
+        shared_context=shared,
+    )
+    findings = mod.execute()
+
+    if findings:
+        first_result = findings[0].get("result", {})
+        if isinstance(first_result, dict) and first_result.get("status") == "skipped":
+            reason = first_result.get("missing_tools") or first_result.get("reason")
+            console.print(f"  [{CLR_WARN}]Subdomain extraction skipped: {reason}[/{CLR_WARN}]")
+            return
+
+    candidates = list(getattr(mod, "candidates", []) or [])
+    if not candidates:
+        for finding in findings:
+            result = finding.get("result", {})
+            if isinstance(result, dict) and "candidates" in result:
+                candidates = list(result.get("candidates") or [])
+                break
+
+    resolved = [] if args.no_resolve else list(getattr(mod, "resolved_hosts", []) or [])
+
+    sources_used, sources_skipped, sources_failed = [], [], []
+    for finding in findings:
+        result = finding.get("result", {})
+        if not isinstance(result, dict):
+            continue
+        if "sources_used" in result:
+            sources_used = result["sources_used"]
+        if "sources_skipped" in result:
+            sources_skipped = result["sources_skipped"]
+        if "sources_failed" in result:
+            sources_failed = result["sources_failed"]
+
+    stem = _file_stem(target)
+    txt_path = os.path.join(output_dir, f"{stem}_subdomains.txt")
+    resolved_path = os.path.join(output_dir, f"{stem}_resolved.txt")
+    json_path = os.path.join(output_dir, f"{stem}_subdomains.json")
+
+    with open(txt_path, "w", encoding="utf-8", newline="\n") as fh:
+        if candidates:
+            fh.write("\n".join(candidates) + "\n")
+
+    if resolved:
+        with open(resolved_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("\n".join(resolved) + "\n")
+
+    summary = {
+        "target": target.raw,
+        "apex_domain": target.apex_domain,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "total_subdomains": len(candidates),
+        "total_resolved": len(resolved),
+        "resolution": "disabled" if args.no_resolve else "dnsx",
+        "sources_used": sources_used,
+        "sources_skipped": sources_skipped,
+        "sources_failed": sources_failed,
+        "subdomains": candidates,
+        "resolved_hosts": resolved,
+    }
+    with open(json_path, "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+
+    console.print(phase_sep("RESULTS"))
+    console.print(f"  [{CLR_INFO}]Subdomains:[/{CLR_INFO}] {len(candidates)}")
+    if args.no_resolve:
+        console.print(f"  [{CLR_INFO}]Resolved:[/{CLR_INFO}]   skipped (--no-resolve)")
+    else:
+        console.print(f"  [{CLR_INFO}]Resolved:[/{CLR_INFO}]   {len(resolved)}")
+    console.print(f"  [{CLR_OK}]{SYM_OK}[/{CLR_OK}] TXT         [{CLR_DIM}]{txt_path}[/{CLR_DIM}]")
+    if resolved:
+        console.print(f"  [{CLR_OK}]{SYM_OK}[/{CLR_OK}] Resolved    [{CLR_DIM}]{resolved_path}[/{CLR_DIM}]")
+    console.print(f"  [{CLR_OK}]{SYM_OK}[/{CLR_OK}] JSON        [{CLR_DIM}]{json_path}[/{CLR_DIM}]")
+
+    if sources_failed:
+        console.print(f"\n  [{CLR_WARN}]Sources failed:[/{CLR_WARN}] {', '.join(sources_failed)}")
+    if sources_skipped:
+        console.print(f"  [{CLR_DIM}]Sources skipped: {', '.join(sources_skipped)}[/{CLR_DIM}]")
+
+    if args.print_subdomains:
+        console.print()
+        for name in candidates:
+            console.print(name)
+    elif candidates:
+        console.print(f"\n  [{CLR_DIM}]Preview (use --print-subdomains for all):[/{CLR_DIM}]")
+        for name in candidates[:20]:
+            console.print(f"  {name}")
+        if len(candidates) > 20:
+            console.print(f"  ... ({len(candidates) - 20} more)")
+
+    console.print()
+
+
 # ---------------------------------------------------------------------------
 def cmd_scan(args: argparse.Namespace) -> None:
+    # Load .env before any source checks (GITHUB_TOKEN, CHAOS_KEY, VT_API_KEY).
+    from sairecon.core.orchestrator import _load_dotenv
+    _load_dotenv()
+
     try:
         target = parse_target(args.target)
     except ValueError as e:
@@ -125,6 +292,8 @@ def cmd_scan(args: argparse.Namespace) -> None:
     console.print(f"[{CLR_BANNER}]{_ICON} SaiRecon v{VERSION}[/{CLR_BANNER}]\n")
     console.print(phase_sep("SCAN CONFIGURATION"))
     console.print(f"  [{CLR_INFO}]Target:[/{CLR_INFO}]        [{CLR_TARGET}]{target.raw}[/{CLR_TARGET}]")
+    if args.subdomains:
+        console.print(f"  [{CLR_INFO}]Mode:[/{CLR_INFO}]          subdomain extraction only")
     console.print(f"  [{CLR_INFO}]Output:[/{CLR_INFO}]        [{CLR_DIM}]{output_dir}[/{CLR_DIM}]")
     console.print(f"  [{CLR_INFO}]Host threads:[/{CLR_INFO}]  [{CLR_DIM}]{args.concurrency}[/{CLR_DIM}]")
     console.print(f"  [{CLR_INFO}]Tool threads:[/{CLR_INFO}]  [{CLR_DIM}]{args.threads}[/{CLR_DIM}]")
@@ -140,6 +309,10 @@ def cmd_scan(args: argparse.Namespace) -> None:
     else:
         console.print(f"  [{CLR_DIM}]Out of scope:  no outofscope.txt found[/{CLR_DIM}]")
 
+    if args.subdomains:
+        _run_subdomains_only(args, target, output_dir, oos_patterns)
+        return
+
     if args.dry_run:
         console.print(phase_sep("DRY RUN"))
         console.print("  No network requests will be made.\n")
@@ -153,20 +326,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
         sys.exit(0)
 
     # Optional dependency bootstrap
-    if args.install_missing:
-        from sairecon.installer import missing_tools, run_install
-        missing = missing_tools()
-        if missing:
-            console.print(phase_sep("INSTALL MISSING TOOLS"))
-            console.print(f"  Missing: {', '.join(missing)}")
-            res = run_install()
-            console.print(f"  Python deps: {res['python']} | Go tools: {res['go']}")
-            if res["missing_after"]:
-                console.print(
-                    f"  [{CLR_WARN}]Still missing: {', '.join(res['missing_after'])}[/{CLR_WARN}]"
-                )
-        else:
-            console.print(f"  [{CLR_OK}]{SYM_OK} All required tools already present.[/{CLR_OK}]")
+    _ensure_dependencies(args)
 
     from sairecon.core.orchestrator import ReconOrchestrator
 
@@ -445,6 +605,13 @@ def main() -> None:
                         help="Out-of-scope domains file (default: ./outofscope.txt).")
     p_scan.add_argument("--no-out-of-scope", action="store_true",
                         help="Disable out-of-scope filtering (dangerous).")
+    p_scan.add_argument("--subdomains", action="store_true",
+                        help="Only extract subdomains with all passive sources; "
+                             "writes <target>_subdomains.txt / _resolved.txt / .json.")
+    p_scan.add_argument("--no-resolve", action="store_true",
+                        help="With --subdomains, skip dnsx resolution.")
+    p_scan.add_argument("--print-subdomains", action="store_true",
+                        help="With --subdomains, print every subdomain to stdout.")
     p_scan.add_argument("--dry-run", action="store_true",
                         help="Show the plan and exit without touching the network.")
     p_scan.add_argument("--install-missing", action="store_true",

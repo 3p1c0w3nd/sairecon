@@ -100,6 +100,12 @@ REQUIRED_TOOLS = {
     "github-subdomains": {"used_by": "subdomain_enum",
                           "install_linux":   "go install github.com/gwen001/github-subdomains@latest",
                           "install_windows": "go install github.com/gwen001/github-subdomains@latest"},
+    "amass":             {"used_by": "subdomain_enum (--subdomains, deep)",
+                          "install_linux":   "go install github.com/owasp-amass/amass/v4/cmd/amass@latest",
+                          "install_windows": "go install github.com/owasp-amass/amass/v4/cmd/amass@latest"},
+    "chaos":             {"used_by": "subdomain_enum (--subdomains, deep)",
+                          "install_linux":   "go install github.com/projectdiscovery/chaos-client/cmd/chaos@latest",
+                          "install_windows": "go install github.com/projectdiscovery/chaos-client/cmd/chaos@latest"},
     "dnsx":              {"used_by": "subdomain_enum / live_recon",
                           "install_linux":   "go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest",
                           "install_windows": "go install github.com/projectdiscovery/dnsx/cmd/dnsx@latest"},
@@ -199,6 +205,7 @@ PYTHON_TOOLS = ["wafw00f", "arjun"]
 OPTIONAL_TOOLS = [
     "findomain", "github-subdomains", "alterx", "puredns",
     "whatweb", "gf", "anew", "unfurl",
+    "amass", "chaos",
     # System binaries with working Python fallbacks.
     "whois", "dig",
 ]

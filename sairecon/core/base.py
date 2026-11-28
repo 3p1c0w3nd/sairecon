@@ -158,7 +158,8 @@ class BaseModule:
         # as a token, so do not redact it globally.
         exe = os.path.basename(cmd_args[0]).lower() if cmd_args else ""
         redact_next = {
-            "--token", "--key", "--api-key", "-api-key", "--apikey", "--secret",
+            "--token", "--key", "-key", "--api-key", "-api-key",
+            "--apikey", "--secret",
         }
         if exe in ("github-subdomains", "github-subdomains.exe"):
             redact_next.add("-t")
