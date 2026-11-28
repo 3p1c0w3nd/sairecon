@@ -133,11 +133,25 @@ class SubdomainEnumModule(BaseModule):
             token = os.environ.get("GITHUB_TOKEN", "")
             if token:
                 self.log(f"github-subdomains for {apex}...")
-                r = self.run(
-                    ["github-subdomains", "-d", apex, "-t", token, "-q"],
-                    timeout_sec=120,
-                )
-                found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+                tmpdir = tempfile.mkdtemp(prefix="sairecon-ghsub-")
+                found = []
+                try:
+                    out_file = os.path.join(tmpdir, f"{apex}.txt")
+                    r = self.run(
+                        ["github-subdomains", "-d", apex, "-t", token,
+                         "-q", "-o", out_file],
+                        timeout_sec=120,
+                        cwd=tmpdir,
+                    )
+                    found = [l.strip() for l in r.stdout.splitlines() if l.strip()]
+                    if os.path.isfile(out_file):
+                        try:
+                            with open(out_file, encoding="utf-8", errors="replace") as fh:
+                                found += [line.strip() for line in fh if line.strip()]
+                        except OSError:
+                            pass
+                finally:
+                    shutil.rmtree(tmpdir, ignore_errors=True)
                 all_candidates += collect("github-subdomains", found)
             else:
                 sources_skipped.append("github-subdomains (GITHUB_TOKEN not set)")
